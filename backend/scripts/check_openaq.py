@@ -1,8 +1,12 @@
 """
 Sentinel AI - OpenAQ Pune Data Validation
 
-TEST ONLY.
+A manual check, not an automated test.
 Does not modify production backend.
+
+Needs OPENAQ_API_KEY in backend/.env. Run from the backend folder:
+
+    python scripts/check_openaq.py
 
 Goal:
 Verify whether OpenAQ provides fresh, real observed Pune station data
