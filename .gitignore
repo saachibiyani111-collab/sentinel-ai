@@ -17,3 +17,6 @@ out/
 # Misc
 .DS_Store
 *.log
+Thumbs.db
+*.lnk
+.pytest_cache/

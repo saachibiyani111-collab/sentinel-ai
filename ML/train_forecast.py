@@ -1,14 +1,25 @@
 """
-Sentinel AI - PM2.5 Forecast Engine (Day 15)
-Trains an XGBoost model on historical Pune hourly AQI data to predict
-PM2.5 for the next 24-72 hours.
+Sentinel AI - PM2.5 one-hour-ahead experiment (Day 15)
 
-Usage:
-    python train_forecast.py
+Trains an XGBoost model on the 2024 hourly Pune file to estimate the PM2.5
+value of an hour from: the hour before, the same hour one day earlier, the
+mean of the six hours before, the time of day, and the other pollutants of
+that same hour.
+
+Because it uses same-hour values of the other pollutants, this is an estimate
+for the current hour, not a forecast for the coming days. It is an offline
+experiment. The dashboard does not use it.
+
+The script also scores the simplest possible guess, "the same as one hour
+ago", on the same test rows. A model is only worth using if it beats that.
+On the 2024 file it does not (see the README).
+
+Usage (from the project root):
+    python ML/train_forecast.py
 
 Outputs:
     models/pm25_forecast.json   (the trained model)
-    Prints accuracy metrics + a sample 24h forecast.
+    Prints the scores of the model and of the baseline, and five sample hours.
 """
 
 import os
@@ -77,13 +88,21 @@ preds = model.predict(X_test)
 mae = mean_absolute_error(y_test, preds)
 r2 = r2_score(y_test, preds)
 
+# The baseline: PM2.5 is whatever it was one hour ago (no model at all).
+baseline = df["pm25_lag1"][split:]
+baseline_mae = mean_absolute_error(y_test, baseline)
+baseline_r2 = r2_score(y_test, baseline)
+
 print("=" * 45)
 print("  SENTINEL AI - PM2.5 FORECAST MODEL")
 print("=" * 45)
 print(f"  Training rows : {len(X_train)}")
 print(f"  Testing rows  : {len(X_test)}")
-print(f"  MAE  (avg error in AQI units) : {mae:.1f}")
-print(f"  R2   (1.0 = perfect)          : {r2:.3f}")
+print(f"  MAE  (avg error, in the units of the PM2.5 column) : {mae:.1f}")
+print(f"  R2   (1.0 = perfect)                               : {r2:.3f}")
+print("  Baseline, 'the same as one hour ago':")
+print(f"  MAE                                                : {baseline_mae:.1f}")
+print(f"  R2                                                 : {baseline_r2:.3f}")
 print("=" * 45)
 
 # ---------- 7. SAVE MODEL ----------

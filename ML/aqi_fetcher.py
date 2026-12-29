@@ -9,13 +9,13 @@ This is the "calculate then store" step: run this once, and the output CSV
 is ready for plotting, the forecast model, or the API to fetch.
 
 Usage (from project root):
-    python ml/aqi_fetcher.py
+    python ML/aqi_fetcher.py
 """
 
 import os
 import csv
 
-# Import the calculator that lives in the same ml/ folder
+# Import the calculator that lives in the same ML/ folder
 from aqi_calculator import calculate_aqi
 
 # ---------- paths ----------

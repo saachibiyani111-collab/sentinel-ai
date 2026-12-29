@@ -1,0 +1,6 @@
+# For the offline scripts in this folder. The dashboard does not need them.
+# Install with: pip install -r ML/requirements.txt
+pandas==3.0.3
+numpy==2.5.0
+scikit-learn==1.10.0
+xgboost==3.5.0
