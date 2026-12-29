@@ -19,7 +19,7 @@ type BaselineWard = {
   name: string;
   lat: number | null;
   lon: number | null;
-  aqi: number | null;
+  aqi?: number | null;
 };
 
 

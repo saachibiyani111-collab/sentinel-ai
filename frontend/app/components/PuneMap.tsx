@@ -424,7 +424,7 @@ export default function PuneMap() {
 
         maxZoom: 16,
 
-        attributionControl: true,
+        // The "© OpenStreetMap contributors" credit is shown by default.
       });
 
     mapRef.current = map;

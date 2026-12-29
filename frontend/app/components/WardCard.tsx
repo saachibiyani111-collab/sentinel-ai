@@ -11,6 +11,12 @@ import {
 
 const BACKEND = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
 
+type InterventionPotential = {
+  estimated_burden_reduction_pct?: number | null;
+  normalized_potential_score?: number | null;
+  scenario_assumption_pct?: number | null;
+};
+
 type ActionItem = {
   lever?: string;
   label?: string;
@@ -18,7 +24,8 @@ type ActionItem = {
   reason?: string | null;
   actions?: string[];
   priority?: number | null;
-  intervention_potential?: number | null;
+  // The API sends an object. A plain number is still read, for older responses.
+  intervention_potential?: InterventionPotential | number | null;
   intervention_potential_pct?: number | null;
   why?: string[];
 };
@@ -51,35 +58,45 @@ type Props = {
 };
 
 function potential(action: ActionItem): string | null {
-  const raw = action.intervention_potential_pct ?? action.intervention_potential;
+  const field = action.intervention_potential;
+
+  // Current API: { estimated_burden_reduction_pct: 30.5, ... }, already a percentage.
+  if (field != null && typeof field === "object") {
+    const percent = field.estimated_burden_reduction_pct;
+    if (percent == null || !Number.isFinite(percent)) return null;
+    return `${percent.toFixed(1)}%`;
+  }
+
+  const raw = action.intervention_potential_pct ?? field;
   if (raw == null || !Number.isFinite(raw)) return null;
   const value = raw <= 1 ? raw * 100 : raw;
   return `${value.toFixed(1)}%`;
 }
 
-export default function WardCard({ selectedWard, onClose }: Props) {
-  const [plan, setPlan] = useState<EnforcementPlan | null>(null);
-  const [advisory, setAdvisory] = useState<Advisory | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [partialError, setPartialError] = useState<string | null>(null);
+// What was fetched, and for which ward. A result is shown only for its own ward,
+// so one ward's advice can never appear under another ward's name.
+type Loaded = {
+  ward: string;
+  plan: EnforcementPlan | null;
+  advisory: Advisory | null;
+  partialError: string | null;
+};
 
+export default function WardCard({ selectedWard, onClose }: Props) {
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+
+  // Runs again whenever the map hands over a ward, including the refreshed copy
+  // of the ward that is already open, so advice follows the newest AQI.
   useEffect(() => {
-    if (!selectedWard) {
-      setPlan(null);
-      setAdvisory(null);
-      setPartialError(null);
-      return;
-    }
+    if (!selectedWard) return;
 
     const controller = new AbortController();
 
-    async function load() {
-      setLoading(true);
-      setPlan(null);
-      setAdvisory(null);
-      setPartialError(null);
-
-      const encoded = encodeURIComponent(selectedWard!.name);
+    async function load(name: string) {
+      const encoded = encodeURIComponent(name);
+      let plan: EnforcementPlan | null = null;
+      let advisory: Advisory | null = null;
+      let partialError: string | null = null;
 
       try {
         const results = await Promise.allSettled([
@@ -99,39 +116,45 @@ export default function WardCard({ selectedWard, onClose }: Props) {
 
         const enforcement = results[0];
         if (enforcement.status === "fulfilled" && enforcement.value.ok) {
-          setPlan(await enforcement.value.json());
+          plan = await enforcement.value.json();
         } else {
           failures += 1;
         }
 
         const health = results[1];
         if (health.status === "fulfilled" && health.value.ok) {
-          setAdvisory(await health.value.json());
+          advisory = await health.value.json();
         } else {
           failures += 1;
         }
 
         if (failures === 2) {
-          setPartialError("Decision-intelligence endpoints are temporarily unavailable. Current AQI context is still shown below.");
+          partialError = "Decision-intelligence endpoints are temporarily unavailable. Current AQI context is still shown below.";
         } else if (failures === 1) {
-          setPartialError("One supporting intelligence service is temporarily unavailable. Available results are shown.");
+          partialError = "One supporting intelligence service is temporarily unavailable. Available results are shown.";
         }
       } catch (error) {
-        if (!(error instanceof DOMException && error.name === "AbortError")) {
-          setPartialError("Supporting decision intelligence could not be refreshed.");
-        }
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        partialError = "Supporting decision intelligence could not be refreshed.";
+      }
+
+      if (!controller.signal.aborted) {
+        setLoaded({ ward: name, plan, advisory, partialError });
       }
     }
 
-    load();
+    load(selectedWard.name);
     return () => controller.abort();
   }, [selectedWard]);
 
   if (!selectedWard) return null;
 
   const ward = selectedWard;
+  const current = loaded && loaded.ward === ward.name ? loaded : null;
+  const loading = current === null;
+  const plan = current?.plan ?? null;
+  const advisory = current?.advisory ?? null;
+  const partialError = current?.partialError ?? null;
   const usable = isUsableCurrentWard(ward);
   const color = categoryColor(usable ? ward.category : undefined);
   const recommended = plan?.recommended ?? [];
@@ -240,7 +263,7 @@ export default function WardCard({ selectedWard, onClose }: Props) {
                       <strong>{action.label || action.lever || "Recommended action"}</strong>
                       {potential(action) && <span>{potential(action)} potential</span>}
                     </div>
-                    {(action.reason || action.evidence) && <p>{action.reason || action.evidence}</p>}
+                    {(action.reason || action.evidence || action.why?.[0]) && <p>{action.reason || action.evidence || action.why?.[0]}</p>}
                     {action.actions && action.actions.length > 0 && (
                       <ul>
                         {action.actions.slice(0, 3).map((item) => <li key={item}>{item}</li>)}
