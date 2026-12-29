@@ -1,0 +1,58 @@
+# Runs on GitHub for every push: the backend tests, and the frontend's lint,
+# type check and production build. Nothing here needs a key or the internet
+# beyond installing packages.
+name: checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: backend tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Install the backend and the test tools
+        run: pip install -r backend/requirements-dev.txt
+
+      # The tests use a stand-in for the weather service, so they need no internet and no keys.
+      - name: Tests
+        working-directory: backend
+        run: python -m pytest
+
+  frontend:
+    name: frontend lint, types and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install
+        working-directory: frontend
+        run: npm ci
+
+      - name: Lint
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Type check
+        working-directory: frontend
+        run: npx tsc --noEmit
+
+      - name: Production build
+        working-directory: frontend
+        run: npm run build
