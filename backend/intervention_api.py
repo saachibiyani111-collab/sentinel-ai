@@ -61,7 +61,7 @@ from pydantic import (
     field_validator,
 )
 
-from live_fetcher import get_pune_wards_with_live_aqi
+from live_fetcher import get_pune_wards_with_live_aqi, get_ward_centers
 
 from intervention import (
     INTERVENTIONS,
@@ -150,9 +150,10 @@ def _known_wards():
     locations used by live_fetcher.py.
     """
 
-    return set(
-        _get_current_location_map().keys()
-    )
+    return {
+        location["name"]
+        for location in get_ward_centers()
+    }
 
 
 def _resolve_location_name(

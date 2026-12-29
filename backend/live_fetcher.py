@@ -37,8 +37,11 @@ therefore resolve to identical model grid cells. Sentinel preserves those
 values rather than manufacturing artificial differences.
 """
 
+import copy
 import math
-from datetime import datetime
+import threading
+import time
+from datetime import datetime, timedelta, timezone
 
 import requests
 
@@ -143,6 +146,18 @@ AGGREGATION_HOURS = {
 # the newest CAMS timestep is delayed by a few hours. Freshness is validated
 # separately below; extra history is never used to disguise stale data.
 MAX_DATA_AGE_HOURS = 3
+
+# The provider is asked for Indian local time, so "now" has to be Indian time
+# too, whatever time zone the server itself is set to. India has one time zone
+# and no daylight saving, so a fixed +05:30 offset is exact.
+IST = timezone(timedelta(hours=5, minutes=30))
+
+# CAMS model output changes once an hour, while one click on a ward used to ask
+# the provider for all eight locations three times over. A complete answer is
+# therefore kept for a few minutes. An incomplete one (provider down, stale or
+# partial data) is kept only briefly, so that it is tried again soon.
+CACHE_SECONDS = 300
+RETRY_SECONDS = 30
 PAST_HOURS = max(AGGREGATION_HOURS.values()) + MAX_DATA_AGE_HOURS
 
 MIN_COMPLETENESS = 0.75
@@ -435,9 +450,11 @@ def _fetch_location_aqi(location):
         latest_model_time = max(parsed_times)
 
         # The API is requested in Asia/Kolkata local time and returns local
-        # timestamps without an offset. Compare against local system time only
-        # for an age guard; negative ages are clamped defensively.
-        now_local = datetime.now()
+        # timestamps without an offset, so the age guard compares them with
+        # the current time in India. (The server's own clock zone must not be
+        # used: on a UTC server it made 6-hour-old data look 30 minutes old.)
+        # Negative ages are clamped defensively.
+        now_local = datetime.now(IST).replace(tzinfo=None)
         data_age_hours = max(
             0.0,
             (now_local - latest_model_time).total_seconds() / 3600.0,
@@ -584,10 +601,6 @@ def _fetch_location_aqi(location):
             "name": location["name"],
             "lat": location["lat"],
             "lon": location["lon"],
-            # Location
-            "name": location["name"],
-            "lat": location["lat"],
-            "lon": location["lon"],
 
             # Returned CAMS model grid
             "model_lat":
@@ -686,25 +699,26 @@ def _fetch_location_aqi(location):
                 latest_model_time.isoformat(),
 
             "data_age_hours":
-    round(data_age_hours, 2),
+                round(data_age_hours, 2),
 
-"freshness_status":
-    "fresh" if data_fresh else "stale",
+            "freshness_status":
+                "fresh" if data_fresh else "stale",
 
-"data_fresh":
-    data_fresh,
+            "data_fresh":
+                data_fresh,
 
-"freshness_threshold_hours":
-    MAX_DATA_AGE_HOURS,
-# Availability and usability semantics
-"data_available":
-    data_available,
+            "freshness_threshold_hours":
+                MAX_DATA_AGE_HOURS,
 
-"data_usable":
-    data_usable,
+            # Availability and usability semantics
+            "data_available":
+                data_available,
 
-"is_current_context":
-    data_usable and data_fresh,
+            "data_usable":
+                data_usable,
+
+            "is_current_context":
+                data_usable and data_fresh,
 
             # Legacy frontend compatibility only.
             # This does NOT mean direct sensor observation.
@@ -843,18 +857,63 @@ def _fetch_location_aqi(location):
 # PUBLIC FUNCTIONS
 # ---------------------------------------------------------------------
 
-def get_pune_wards_with_live_aqi():
+_cache_lock = threading.Lock()
+_cache = {"saved_at": None, "keep_for": 0, "rows": None}
+
+
+def get_pune_wards_with_live_aqi(use_cache=True):
     """
     Legacy function name retained for API compatibility.
 
     Returns independently modeled air-quality context for all configured
     Pune analysis locations.
+
+    The rows are kept for CACHE_SECONDS when every location has usable
+    current data, and for RETRY_SECONDS otherwise. Requests that arrive
+    while a fetch is running wait for it and share its answer instead of
+    asking the provider again. Every caller gets its own copy.
+
+    "data_age_hours" is the age when the rows were fetched, so it can lag
+    by up to CACHE_SECONDS. Pass use_cache=False to force a fresh fetch.
     """
 
-    return [
-        _fetch_location_aqi(location)
-        for location in PUNE_WARDS
-    ]
+    with _cache_lock:
+        saved_at = _cache["saved_at"]
+
+        if (
+            use_cache
+            and saved_at is not None
+            and time.monotonic() - saved_at < _cache["keep_for"]
+        ):
+            return copy.deepcopy(_cache["rows"])
+
+        rows = [
+            _fetch_location_aqi(location)
+            for location in PUNE_WARDS
+        ]
+
+        complete = all(
+            row.get("is_current_context") is True
+            for row in rows
+        )
+
+        _cache["saved_at"] = time.monotonic()
+        _cache["keep_for"] = (
+            CACHE_SECONDS if complete else RETRY_SECONDS
+        )
+        _cache["rows"] = rows
+
+        return copy.deepcopy(rows)
+
+
+def clear_cache():
+    """
+    Forget the kept rows. The next call asks the provider again.
+    """
+
+    with _cache_lock:
+        _cache["saved_at"] = None
+        _cache["rows"] = None
 
 
 def get_ward_centers():

@@ -1,4 +1,3 @@
-from decimal import Decimal, ROUND_HALF_UP
 """
 intervention.py - Sentinel AI
 
@@ -30,6 +29,8 @@ This is a transparent first-order scenario model. It does not model atmospheric
 chemistry, dispersion, secondary aerosol formation, meteorological feedback,
 or cross-boundary transport.
 """
+
+from decimal import Decimal, ROUND_HALF_UP
 
 # ---------------------------------------------------------------------------
 # SOURCE WEIGHTS

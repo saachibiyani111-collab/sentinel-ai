@@ -554,11 +554,12 @@ def evidence_methodology() -> dict:
             "hybrid_spatial_evidence_layer"
         ),
 
-        "distributed_sources": list(
+        # sorted, so the order is the same on every start of the server
+        "distributed_sources": sorted(
             DISTRIBUTED_SOURCE_TYPES
         ),
 
-        "localised_sources": list(
+        "localised_sources": sorted(
             LOCALISED_SOURCE_TYPES
         ),
 
